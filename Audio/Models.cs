@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows.Media;
 using NAudio.CoreAudioApi;
 
 namespace VolumeMixer.Audio;
@@ -16,7 +17,7 @@ public record DeviceInfo(string? Id, string Name)
     public static readonly DeviceInfo Default = new(null, "Výchozí zařízení Windows");
 }
 
-public record AppSnapshot(string Key, string Name, List<uint> Pids, List<AudioSessionControl> Sessions);
+public record AppSnapshot(string Key, string Name, List<uint> Pids, List<AudioSessionControl> Sessions, string? ExePath);
 
 /// <summary>Hlavní hlasitost jednoho zařízení (reproduktory / mikrofon).</summary>
 public class DeviceEntry : Notifier
@@ -27,7 +28,11 @@ public class DeviceEntry : Notifier
     double _volume;
     bool _muted;
 
-    public DeviceEntry(string id, string name) { Id = id; Name = name; }
+    public DeviceEntry(string id, string name, bool capture) { Id = id; Name = name; Capture = capture; }
+    public bool Capture { get; }
+    public string DeviceGlyph => Capture ? "\uE720" : "\uE7F5";
+    public string Glyph => Capture ? "\uE720" : "\uE767";
+    public string MutedGlyph => Capture ? "\uE720" : "\uE74F";
     public string Id { get; }
     public string Name { get; }
 
@@ -87,6 +92,10 @@ public class AppEntry : Notifier
 
     public string Key { get; }
     public bool Capture { get; }
+    public string Glyph => Capture ? "\uE720" : "\uE767";
+    public string MutedGlyph => Capture ? "\uE720" : "\uE74F";
+    public ImageSource? AppIcon { get; private set; }
+    bool _iconTried;
     public bool ShowSlider => !Capture;   // hlasitost záznamu pro jednotlivé aplikace Windows většinou ignoruje
     public string Name { get; private set; } = "";
     public bool CanChooseDevice { get; private set; }
@@ -128,8 +137,10 @@ public class AppEntry : Notifier
             if (value == null) return;               // ComboBox při výměně seznamu posílá null
             _selected = value; Raise();
             if (_suppress) return;
+            bool any = false;
             foreach (var pid in _pids)
-                AudioPolicy.SetDevice(pid, Capture, value.Id);
+                any |= AudioPolicy.SetDevice(pid, Capture, value.Id);
+            if (!any && _pids.Count > 0) AudioPolicy.ReportError();
         }
     }
 
@@ -141,6 +152,12 @@ public class AppEntry : Notifier
         try
         {
             if (Name != snap.Name) { Name = snap.Name; Raise(nameof(Name)); }
+            if (!_iconTried && snap.ExePath != null)
+            {
+                _iconTried = true;
+                AppIcon = IconLoader.Load(snap.ExePath);
+                Raise(nameof(AppIcon));
+            }
 
             bool can = _pids.Count > 0;
             if (CanChooseDevice != can) { CanChooseDevice = can; Raise(nameof(CanChooseDevice)); }

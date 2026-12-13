@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using NAudio.CoreAudioApi;
 using VolumeMixer.Audio;
@@ -20,9 +22,33 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
+
+        var statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        statusTimer.Tick += (_, _) => { StatusBar.Visibility = Visibility.Collapsed; statusTimer.Stop(); };
+        AudioPolicy.Failed += msg =>
+        {
+            StatusText.Text = msg;
+            StatusBar.Visibility = Visibility.Visible;
+            statusTimer.Stop();
+            statusTimer.Start();
+        };
         _timer.Tick += (_, _) => Refresh();
         Refresh();
         _timer.Start();
+    }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        try
+        {
+            int on = 1;   // tmavý titulek okna (Windows 10 20H1+ / 11)
+            DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref on, sizeof(int));
+        }
+        catch { }
     }
 
     void Refresh()
@@ -52,7 +78,7 @@ public partial class MainWindow : Window
             var e = devTarget.FirstOrDefault(x => x.Id == d.ID);
             if (e == null)
             {
-                e = new DeviceEntry(d.ID, d.FriendlyName);
+                e = new DeviceEntry(d.ID, d.FriendlyName, capture);
                 devTarget.Add(e);
             }
             e.Update(d);

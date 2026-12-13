@@ -21,7 +21,7 @@ internal static unsafe class AudioPolicy
 
     static readonly Guid[] Iids =
     {
-        new("ab3d4648-e242-459f-b02f-541c7030632a"),   // Windows 10 21H2+, Windows 11
+        new("ab3d4648-e242-459f-b02f-541c70306324"),   // Windows 10 21H2+ (build >= 21390), Windows 11
         new("2a59116d-6c4f-45e0-a74f-707e3fef9258"),   // starší buildy
     };
 
@@ -37,6 +37,10 @@ internal static unsafe class AudioPolicy
     static IntPtr _factory;
     static bool _tried;
 
+    public static string? LastError { get; private set; }
+    public static event Action<string>? Failed;
+    public static void ReportError() => Failed?.Invoke(LastError ?? "Neznámá chyba při přepnutí zařízení.");
+
     static bool Init()
     {
         if (_factory != IntPtr.Zero) return true;
@@ -44,22 +48,30 @@ internal static unsafe class AudioPolicy
         _tried = true;
         try
         {
-            if (WindowsCreateString(ClassName, ClassName.Length, out var cls) != 0) return false;
+            if (WindowsCreateString(ClassName, ClassName.Length, out var cls) != 0)
+            {
+                LastError = "Nelze vytvořit HSTRING pro AudioPolicyConfig.";
+                return false;
+            }
             try
             {
+                string hrs = "";
                 foreach (var iid in Iids)
                 {
                     var g = iid;
-                    if (RoGetActivationFactory(cls, ref g, out var f) == 0 && f != IntPtr.Zero)
+                    int hr = RoGetActivationFactory(cls, ref g, out var f);
+                    if (hr == 0 && f != IntPtr.Zero)
                     {
                         _factory = f;
                         return true;
                     }
+                    hrs += $" {iid.ToString()[..8]}=0x{hr:X8}";
                 }
+                LastError = "Windows nenabízejí rozhraní AudioPolicyConfig (RoGetActivationFactory:" + hrs + "). Tento build Windows není podporován.";
             }
             finally { WindowsDeleteString(cls); }
         }
-        catch { }
+        catch (Exception ex) { LastError = "Chyba při inicializaci: " + ex.Message; }
         return false;
     }
 
@@ -84,10 +96,13 @@ internal static unsafe class AudioPolicy
             int flow = capture ? 1 : 0;
             bool ok = true;
             foreach (int role in new[] { 0, 1 })   // eConsole, eMultimedia
-                ok &= fn(_factory, pid, flow, role, hs) == 0;
+            {
+                int hr = fn(_factory, pid, flow, role, hs);
+                if (hr != 0) { ok = false; LastError = $"SetPersistedDefaultAudioEndpoint selhalo (PID {pid}): 0x{hr:X8}"; }
+            }
             return ok;
         }
-        catch { return false; }
+        catch (Exception ex) { LastError = "Výjimka při přepnutí zařízení: " + ex.Message; return false; }
         finally { if (hs != IntPtr.Zero) WindowsDeleteString(hs); }
     }
 

@@ -7,7 +7,7 @@ namespace VolumeMixer.Audio;
 public sealed class AudioService
 {
     readonly MMDeviceEnumerator _enum = new();
-    readonly Dictionary<uint, (string Key, string Name)> _cache = new();
+    readonly Dictionary<uint, (string Key, string Name, string? Path)> _cache = new();
 
     public List<MMDevice> GetDevices(DataFlow flow)
         => _enum.EnumerateAudioEndPoints(flow, DeviceState.Active).ToList();
@@ -26,6 +26,7 @@ public sealed class AudioService
                     if (s.State == AudioSessionState.AudioSessionStateExpired) continue;
 
                     string key, name;
+                    string? path = null;
                     uint pid = 0;
                     if (s.IsSystemSoundsSession)
                     {
@@ -36,11 +37,11 @@ public sealed class AudioService
                     {
                         pid = s.GetProcessID;
                         if (pid == 0) continue;
-                        (key, name) = Describe(pid);
+                        (key, name, path) = Describe(pid);
                     }
 
                     if (!map.TryGetValue(key, out var snap))
-                        map[key] = snap = new AppSnapshot(key, name, new(), new());
+                        map[key] = snap = new AppSnapshot(key, name, new(), new(), path);
                     snap.Sessions.Add(s);
                     if (pid != 0 && !snap.Pids.Contains(pid)) snap.Pids.Add(pid);
                 }
@@ -50,25 +51,27 @@ public sealed class AudioService
         return map.Values.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    (string Key, string Name) Describe(uint pid)
+    (string Key, string Name, string? Path) Describe(uint pid)
     {
         if (_cache.TryGetValue(pid, out var hit)) return hit;
-        (string, string) result;
+        (string, string, string?) result;
         try
         {
             using var p = Process.GetProcessById((int)pid);
             string name = p.ProcessName;
+            string? path = null;
+            try { path = p.MainModule?.FileName; } catch { }
             try
             {
                 var desc = p.MainModule?.FileVersionInfo.FileDescription;
                 if (!string.IsNullOrWhiteSpace(desc)) name = desc!;
             }
             catch { /* chráněné procesy */ }
-            result = (p.ProcessName.ToLowerInvariant(), name);
+            result = (p.ProcessName.ToLowerInvariant(), name, path);
         }
         catch
         {
-            result = ($"pid{pid}", $"PID {pid}");
+            result = ($"pid{pid}", $"PID {pid}", null);
         }
         _cache[pid] = result;
         return result;
