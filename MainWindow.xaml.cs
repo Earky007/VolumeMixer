@@ -49,7 +49,6 @@ public partial class MainWindow : Window
 
         InitializeComponent();
         DataContext = this;
-        Title = $"Mixér hlasitosti {AppVersion}";
         Topmost = Settings.AlwaysOnTop;
 
         // červený pruh s chybami
@@ -362,7 +361,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Title = $"Mixér hlasitosti {AppVersion} – chyba: " + ex.Message;
+            Title = "Mixér hlasitosti – chyba: " + ex.Message;
         }
     }
 

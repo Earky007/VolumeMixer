@@ -32,11 +32,7 @@ jobs:
           -p:EnableCompressionInSingleFile=true
           -o publish
 
-      - name: Rename EXE with version
-        shell: pwsh
-        run: Rename-Item publish/VolumeMixer.exe "VolumeMixer-V${{ steps.ver.outputs.major }}.exe"
-
       - uses: actions/upload-artifact@v4
         with:
           name: VolumeMixer-V${{ steps.ver.outputs.major }}
-          path: publish/VolumeMixer-V*.exe
+          path: publish/VolumeMixer.exe
