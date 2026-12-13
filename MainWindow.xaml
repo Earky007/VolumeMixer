@@ -440,7 +440,7 @@
                                        HorizontalAlignment="Right" VerticalAlignment="Center"
                                        Foreground="{StaticResource SubTextBrush}" />
                         </Grid>
-                        <ProgressBar Style="{StaticResource MeterBar}" Value="{Binding Level}" Margin="0,6,0,0"
+                        <ProgressBar Style="{StaticResource MeterBar}" Value="{Binding Level, Mode=OneWay}" Margin="0,6,0,0"
                                      Visibility="{Binding DataContext.Settings.ShowMeters, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource B2V}}" />
                         <StackPanel Margin="0,8,0,0"
                                     Visibility="{Binding DataContext.Settings.ShowSetDefault, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource B2V}}">
@@ -513,7 +513,7 @@
                                        HorizontalAlignment="Right" VerticalAlignment="Center"
                                        Foreground="{StaticResource SubTextBrush}" />
                         </Grid>
-                        <ProgressBar Style="{StaticResource MeterBar}" Value="{Binding Level}" Margin="0,6,0,0"
+                        <ProgressBar Style="{StaticResource MeterBar}" Value="{Binding Level, Mode=OneWay}" Margin="0,6,0,0"
                                      Visibility="{Binding DataContext.Settings.ShowMeters, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource B2V}}" />
                         <ComboBox Margin="0,8,0,0" ItemsSource="{Binding Devices}"
                                   SelectedItem="{Binding SelectedDevice}"

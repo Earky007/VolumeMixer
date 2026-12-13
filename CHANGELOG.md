@@ -1,5 +1,11 @@
 # Změny
 
+## V9
+- **Oprava: aplikace se po spuštění hned zavřela.** Ukazatele hlasitosti měly obousměrnou vazbu
+  na hodnotu, kterou lze jen číst; WPF při zobrazení první karty vyhodil výjimku. Vazba je nyní jednosměrná.
+- **Zachytávání chyb:** když aplikace narazí na chybu, ukáže okno s popisem a zapíše podrobnosti do
+  `%AppData%\VolumeMixer\crash.log` (místo tichého zavření).
+
 ## V8
 - **Oprava buildu:** chyba `The name 'Path'/'File'/'Directory' does not exist` v `Settings.cs`
   (WPF projekty nepřidávají `System.IO` automaticky). Přidán chybějící `using`.
