@@ -12,6 +12,12 @@ public sealed class AudioService
     public List<MMDevice> GetDevices(DataFlow flow)
         => _enum.EnumerateAudioEndPoints(flow, DeviceState.Active).ToList();
 
+    public string? GetDefaultId(DataFlow flow)
+    {
+        try { return _enum.GetDefaultAudioEndpoint(flow, Role.Multimedia).ID; }
+        catch { return null; }
+    }
+
     public List<AppSnapshot> ScanApps(List<MMDevice> devices, bool capture)
     {
         var map = new Dictionary<string, AppSnapshot>();

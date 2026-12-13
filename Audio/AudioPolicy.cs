@@ -40,6 +40,7 @@ internal static unsafe class AudioPolicy
     public static string? LastError { get; private set; }
     public static event Action<string>? Failed;
     public static void ReportError() => Failed?.Invoke(LastError ?? "Neznámá chyba při přepnutí zařízení.");
+    public static void Report(string message) { LastError = message; Failed?.Invoke(message); }
 
     static bool Init()
     {

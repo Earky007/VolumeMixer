@@ -15,6 +15,14 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Read version from csproj
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content VolumeMixer.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $major = $v.Split('.')[0]
+          "major=$major" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Publish single-file EXE
         run: >
           dotnet publish VolumeMixer.csproj -c Release -r win-x64
@@ -24,7 +32,11 @@ jobs:
           -p:EnableCompressionInSingleFile=true
           -o publish
 
+      - name: Rename EXE with version
+        shell: pwsh
+        run: Rename-Item publish/VolumeMixer.exe "VolumeMixer-V${{ steps.ver.outputs.major }}.exe"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: VolumeMixer-win-x64
-          path: publish/VolumeMixer.exe
+          name: VolumeMixer-V${{ steps.ver.outputs.major }}
+          path: publish/VolumeMixer-V*.exe

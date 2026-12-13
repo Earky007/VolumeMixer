@@ -19,22 +19,44 @@ public record DeviceInfo(string? Id, string Name)
 
 public record AppSnapshot(string Key, string Name, List<uint> Pids, List<AudioSessionControl> Sessions, string? ExePath);
 
+static class Meter
+{
+    /// <summary>Rychlý náběh, pomalý pokles; sqrt kvůli lepší čitelnosti tichých zvuků.</summary>
+    public static double Smooth(double current, double peak)
+    {
+        double target = Math.Sqrt(Math.Clamp(peak, 0, 1));
+        return target > current ? target : current * 0.85 + target * 0.15;
+    }
+}
+
 /// <summary>Hlavní hlasitost jednoho zařízení (reproduktory / mikrofon).</summary>
 public class DeviceEntry : Notifier
 {
     MMDevice? _dev;
     bool _suppress;
     DateTime _lastEdit = DateTime.MinValue;
-    double _volume;
-    bool _muted;
+    double _volume, _level;
+    bool _muted, _isDefault;
 
     public DeviceEntry(string id, string name, bool capture) { Id = id; Name = name; Capture = capture; }
+    public string Id { get; }
+    public string Name { get; }
     public bool Capture { get; }
     public string DeviceGlyph => Capture ? "\uE720" : "\uE7F5";
     public string Glyph => Capture ? "\uE720" : "\uE767";
     public string MutedGlyph => Capture ? "\uE720" : "\uE74F";
-    public string Id { get; }
-    public string Name { get; }
+
+    public bool IsDefault
+    {
+        get => _isDefault;
+        private set { if (_isDefault == value) return; _isDefault = value; Raise(); }
+    }
+
+    public double Level
+    {
+        get => _level;
+        private set { if (Math.Abs(_level - value) < 0.002) return; _level = value; Raise(); }
+    }
 
     public double Volume
     {
@@ -62,9 +84,23 @@ public class DeviceEntry : Notifier
         }
     }
 
-    public void Update(MMDevice dev)
+    public void MakeDefault()
+    {
+        if (DefaultDevice.Set(Id)) IsDefault = true;
+        else AudioPolicy.Report(DefaultDevice.LastError ?? "Nepodařilo se nastavit výchozí zařízení.");
+    }
+
+    public void UpdateLevel()
+    {
+        float peak = 0;
+        try { peak = _dev!.AudioMeterInformation.MasterPeakValue; } catch { }
+        Level = Meter.Smooth(_level, peak);
+    }
+
+    public void Update(MMDevice dev, bool isDefault)
     {
         _dev = dev;
+        IsDefault = isDefault;
         if ((DateTime.UtcNow - _lastEdit).TotalSeconds < 2) return;
         _suppress = true;
         try
@@ -80,9 +116,12 @@ public class DeviceEntry : Notifier
 /// <summary>Jedna aplikace (všechny její procesy a relace dohromady).</summary>
 public class AppEntry : Notifier
 {
-    bool _suppress, _initialized;
+    /// <summary>Uživatel ručně vybral zařízení (kvůli ukládání pravidel).</summary>
+    public static event Action<AppEntry, DeviceInfo>? DeviceChosen;
+
+    bool _suppress, _initialized, _iconTried;
     DateTime _lastEdit = DateTime.MinValue;
-    double _volume;
+    double _volume, _level;
     bool _muted;
     DeviceInfo? _selected;
     List<AudioSessionControl> _sessions = new();
@@ -95,11 +134,16 @@ public class AppEntry : Notifier
     public string Glyph => Capture ? "\uE720" : "\uE767";
     public string MutedGlyph => Capture ? "\uE720" : "\uE74F";
     public ImageSource? AppIcon { get; private set; }
-    bool _iconTried;
     public bool ShowSlider => !Capture;   // hlasitost záznamu pro jednotlivé aplikace Windows většinou ignoruje
     public string Name { get; private set; } = "";
     public bool CanChooseDevice { get; private set; }
     public List<DeviceInfo>? Devices { get; private set; }
+
+    public double Level
+    {
+        get => _level;
+        private set { if (Math.Abs(_level - value) < 0.002) return; _level = value; Raise(); }
+    }
 
     public double Volume
     {
@@ -141,7 +185,16 @@ public class AppEntry : Notifier
             foreach (var pid in _pids)
                 any |= AudioPolicy.SetDevice(pid, Capture, value.Id);
             if (!any && _pids.Count > 0) AudioPolicy.ReportError();
+            DeviceChosen?.Invoke(this, value);
         }
+    }
+
+    public void UpdateLevel()
+    {
+        float peak = 0;
+        foreach (var s in _sessions)
+            try { peak = Math.Max(peak, s.AudioMeterInformation.MasterPeakValue); } catch { }
+        Level = Meter.Smooth(_level, peak);
     }
 
     public void Update(AppSnapshot snap, List<DeviceInfo> devices)
