@@ -1,0 +1,182 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using NAudio.CoreAudioApi;
+
+namespace VolumeMixer.Audio;
+
+public abstract class Notifier : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    protected void Raise([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public record DeviceInfo(string? Id, string Name)
+{
+    public static readonly DeviceInfo Default = new(null, "Výchozí zařízení Windows");
+}
+
+public record AppSnapshot(string Key, string Name, List<uint> Pids, List<AudioSessionControl> Sessions);
+
+/// <summary>Hlavní hlasitost jednoho zařízení (reproduktory / mikrofon).</summary>
+public class DeviceEntry : Notifier
+{
+    MMDevice? _dev;
+    bool _suppress;
+    DateTime _lastEdit = DateTime.MinValue;
+    double _volume;
+    bool _muted;
+
+    public DeviceEntry(string id, string name) { Id = id; Name = name; }
+    public string Id { get; }
+    public string Name { get; }
+
+    public double Volume
+    {
+        get => _volume;
+        set
+        {
+            if (Math.Abs(_volume - value) < 0.01) return;
+            _volume = value; Raise();
+            if (_suppress) return;
+            _lastEdit = DateTime.UtcNow;
+            try { _dev!.AudioEndpointVolume.MasterVolumeLevelScalar = (float)(value / 100); } catch { }
+        }
+    }
+
+    public bool Muted
+    {
+        get => _muted;
+        set
+        {
+            if (_muted == value) return;
+            _muted = value; Raise();
+            if (_suppress) return;
+            _lastEdit = DateTime.UtcNow;
+            try { _dev!.AudioEndpointVolume.Mute = value; } catch { }
+        }
+    }
+
+    public void Update(MMDevice dev)
+    {
+        _dev = dev;
+        if ((DateTime.UtcNow - _lastEdit).TotalSeconds < 2) return;
+        _suppress = true;
+        try
+        {
+            Volume = Math.Round(dev.AudioEndpointVolume.MasterVolumeLevelScalar * 100);
+            Muted = dev.AudioEndpointVolume.Mute;
+        }
+        catch { }
+        finally { _suppress = false; }
+    }
+}
+
+/// <summary>Jedna aplikace (všechny její procesy a relace dohromady).</summary>
+public class AppEntry : Notifier
+{
+    bool _suppress, _initialized;
+    DateTime _lastEdit = DateTime.MinValue;
+    double _volume;
+    bool _muted;
+    DeviceInfo? _selected;
+    List<AudioSessionControl> _sessions = new();
+    List<uint> _pids = new();
+
+    public AppEntry(string key, bool capture) { Key = key; Capture = capture; }
+
+    public string Key { get; }
+    public bool Capture { get; }
+    public bool ShowSlider => !Capture;   // hlasitost záznamu pro jednotlivé aplikace Windows většinou ignoruje
+    public string Name { get; private set; } = "";
+    public bool CanChooseDevice { get; private set; }
+    public List<DeviceInfo>? Devices { get; private set; }
+
+    public double Volume
+    {
+        get => _volume;
+        set
+        {
+            if (Math.Abs(_volume - value) < 0.01) return;
+            _volume = value; Raise();
+            if (_suppress) return;
+            _lastEdit = DateTime.UtcNow;
+            foreach (var s in _sessions)
+                try { s.SimpleAudioVolume.Volume = (float)(value / 100); } catch { }
+        }
+    }
+
+    public bool Muted
+    {
+        get => _muted;
+        set
+        {
+            if (_muted == value) return;
+            _muted = value; Raise();
+            if (_suppress) return;
+            _lastEdit = DateTime.UtcNow;
+            foreach (var s in _sessions)
+                try { s.SimpleAudioVolume.Mute = value; } catch { }
+        }
+    }
+
+    public DeviceInfo? SelectedDevice
+    {
+        get => _selected;
+        set
+        {
+            if (value == null) return;               // ComboBox při výměně seznamu posílá null
+            _selected = value; Raise();
+            if (_suppress) return;
+            foreach (var pid in _pids)
+                AudioPolicy.SetDevice(pid, Capture, value.Id);
+        }
+    }
+
+    public void Update(AppSnapshot snap, List<DeviceInfo> devices)
+    {
+        _sessions = snap.Sessions;
+        _pids = snap.Pids;
+        _suppress = true;
+        try
+        {
+            if (Name != snap.Name) { Name = snap.Name; Raise(nameof(Name)); }
+
+            bool can = _pids.Count > 0;
+            if (CanChooseDevice != can) { CanChooseDevice = can; Raise(nameof(CanChooseDevice)); }
+
+            if ((DateTime.UtcNow - _lastEdit).TotalSeconds > 2)
+            {
+                try
+                {
+                    Volume = Math.Round(_sessions.Average(s => s.SimpleAudioVolume.Volume) * 100);
+                    Muted = _sessions.All(s => s.SimpleAudioVolume.Mute);
+                }
+                catch { }
+            }
+
+            var list = new List<DeviceInfo> { DeviceInfo.Default };
+            list.AddRange(devices);
+            if (Devices == null || !Devices.Select(d => d.Id).SequenceEqual(list.Select(d => d.Id)))
+            {
+                var keep = _selected?.Id;
+                Devices = list; Raise(nameof(Devices));
+                _selected = list.FirstOrDefault(d => d.Id == keep) ?? list[0];
+                Raise(nameof(SelectedDevice));
+            }
+
+            if (!_initialized && can)
+            {
+                _initialized = true;
+                var cur = AudioPolicy.GetDevice(_pids[0], Capture);
+                if (!string.IsNullOrEmpty(cur))
+                {
+                    var m = list.FirstOrDefault(d => d.Id != null &&
+                        cur.Contains(d.Id, StringComparison.OrdinalIgnoreCase));
+                    if (m != null) { _selected = m; Raise(nameof(SelectedDevice)); }
+                }
+            }
+        }
+        finally { _suppress = false; }
+    }
+}
